@@ -79,6 +79,17 @@ public struct OpenClawChatSessionToolOverrides: Codable, Hashable, Sendable {
     }
 }
 
+struct ChatComposerAddCapabilities {
+    let catalog: OpenClawChatComposerCapabilityCatalog
+    let switches: ChatComposerCapabilitySwitches
+    let ownerID: String
+    let rows: ChatComposerAddRows?
+    let busy: Bool
+    let showsReset: Bool
+    let resetDisabled: Bool
+    let resetHint: String?
+}
+
 struct ChatComposerCapabilitySwitches {
     let overrides: OpenClawChatSessionToolOverrides
     let confirmed: OpenClawChatViewModel.ToolOverridesState?

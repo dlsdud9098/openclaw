@@ -96,7 +96,7 @@ struct ChatComposerAddSheet: View {
 
     var body: some View {
         let live = ChatComposerCapabilityFacts(self.viewModel)
-        let busy = self.viewModel.composerCapabilitiesBusy
+        let busy = live.busy
         let caps = ChatComposerCapabilityDisplay(
             facts: busy ? (self.settled ?? live) : live,
             pending: self.pending,
@@ -108,11 +108,10 @@ struct ChatComposerAddSheet: View {
             })
         let showsBranches = self.viewModel.sessionBranches.count > 1
         let typeSize = self.dynamicTypeSize
-        let rows = self.viewModel.composerAddRows
+        let rows = live.rows
         let supported = self.viewModel.supportsComposerCapabilities
         let showsSkills = rows?.skills ?? supported
         let showsConnectors = rows?.connectors ?? supported
-        let showsReset = (rows?.settings ?? supported) && self.viewModel.composerToolOverrides.overrideCount > 0
         NavigationStack(path: self.$path) {
             List {
                 self.photoSection
@@ -148,7 +147,7 @@ struct ChatComposerAddSheet: View {
                     }
                     // Use the same rows for the first read; they occupy their final space but aren't controls yet.
                     .redacted(reason: rows == nil ? .placeholder : [])
-                    .disabled(!self.viewModel.composerCapabilityControlsAvailable)
+                    .disabled(!live.catalog.sessionSettingsAvailable)
                     .accessibilityHidden(rows == nil)
                 }
                 if showsBranches {
@@ -159,15 +158,15 @@ struct ChatComposerAddSheet: View {
                         .accessibilityIdentifier("chat-composer-add-branches")
                     }
                 }
-                if showsReset {
+                if live.showsReset {
                     Section {
                         Button {
                             self.viewModel.clearComposerToolOverrides()
                         } label: {
                             Text("Reset tools for this chat").font(OpenClawChatTypography.settingsBody)
                         }
-                        .disabled(self.viewModel.composerClearToolOverridesDisabled)
-                        .accessibilityHint(self.viewModel.composerToolOverrideMutationDisabledReason ?? "")
+                        .disabled(live.resetDisabled)
+                        .accessibilityHint(live.resetHint ?? "")
                         .accessibilityIdentifier("chat-composer-add-reset-tools")
                     }
                 }
@@ -246,7 +245,7 @@ struct ChatComposerAddSheet: View {
         .presentationDragIndicator(.visible)
         // Below full height iOS draws a sheet as glass, which lets the composer's red button tint it.
         .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        .task(id: self.viewModel.composerCapabilityOwnerID) {
+        .task(id: live.ownerID) {
             // After a failed load, opening the sheet is the "Try again".
             await self.viewModel.loadComposerCapabilities(force: self.viewModel.composerCapabilityErrorMessage != nil)
         }
@@ -1057,14 +1056,30 @@ private struct ChatComposerBranchesPage: View {
 
 /// What the capability pages draw: skills, connectors and tools, and whether each is on for this chat.
 struct ChatComposerCapabilityFacts: Equatable {
-    var catalog: OpenClawChatComposerCapabilityCatalog
-    var on: [String: Bool] = [:]
+    let catalog: OpenClawChatComposerCapabilityCatalog
+    let ownerID: String
+    let rows: ChatComposerAddRows?
+    let busy: Bool
+    let showsReset: Bool
+    let resetDisabled: Bool
+    let resetHint: String?
+    private(set) var on: [String: Bool] = [:]
 
     @MainActor
-    init(_ viewModel: OpenClawChatViewModel) {
-        self.catalog = viewModel.composerCapabilityCatalog
+    init(
+        _ viewModel: OpenClawChatViewModel,
+        resolveSession: (OpenClawChatViewModel) -> OpenClawChatSessionEntry? = { $0.currentSessionEntry() })
+    {
         // The session lookup is independent of the number of skills, connectors and tools.
-        let switches = viewModel.composerCapabilitySwitches
+        let snapshot = viewModel.composerAddCapabilities(entry: resolveSession(viewModel))
+        self.catalog = snapshot.catalog
+        self.ownerID = snapshot.ownerID
+        self.rows = snapshot.rows
+        self.busy = snapshot.busy
+        self.showsReset = snapshot.showsReset
+        self.resetDisabled = snapshot.resetDisabled
+        self.resetHint = snapshot.resetHint
+        let switches = snapshot.switches
         for skill in self.catalog.skills {
             self.on[Self.skill(skill.key)] = switches.skillEnabled(skill)
         }
